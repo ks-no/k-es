@@ -46,12 +46,12 @@
         <kotlinx-coroutines.version>1.11.0</kotlinx-coroutines.version>
         <jackson.version>2.23.0</jackson.version>
         <db-client-java.version>5.4.5</db-client-java.version>
-        <mssql-jdbc.version>13.6.2.jre11</mssql-jdbc.version>
+        <mssql-jdbc.version>13.6.3.jre11</mssql-jdbc.version>
         <protobuf-java.version>4.32.0</protobuf-java.version>
         <mongodb-driver-version>5.15.0</mongodb-driver-version>
         <rxjava.version>3.1.12</rxjava.version>
         <netty.version>4.2.21.Final</netty.version>
-        <grpc.version>1.85.1</grpc.version>
+        <grpc.version>1.86.0</grpc.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <flyway.version>13.13.0</flyway.version>
         <guava.version>33.8.0-android</guava.version>
