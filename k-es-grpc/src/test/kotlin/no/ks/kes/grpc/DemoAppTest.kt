@@ -148,24 +148,34 @@ class DemoAppTest : StringSpec(), BeforeSpecListener, AfterSpecListener {
             }
         }
 
-        "Test at aggregat med tombstonet eller slettet stream leses som ikke-eksisterende" {
+        "Test at aggregat med tombstonet stream leses som ikke-eksisterende" {
             val eventStoreClient = createEventStoreClient()
             val streamIdGenerator = GrpcEventUtil.defaultStreamName(STREAM_NAME)
             val repo = GrpcAggregateRepository(eventStoreClient, eventSerdes, streamIdGenerator, jacksonEventMetadataSerdes)
             val validatedAggregateConfiguration = Konto.getConfiguration { eventSerdes.getSerializationId(it) }
             val kontoCmds = KontoCmds(repo)
 
-            val tombstonedKontoId = UUID.randomUUID()
-            kontoCmds.handle(KontoCmds.Opprett(tombstonedKontoId, UUID.randomUUID().toString()))
-            eventStoreClient.tombstoneStream(streamIdGenerator("konto", tombstonedKontoId)).get()
+            val kontoId = UUID.randomUUID()
+            kontoCmds.handle(KontoCmds.Opprett(kontoId, UUID.randomUUID().toString()))
+            repo.read(kontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.InitializedAggregate<KontoAggregate>>()
+            eventStoreClient.tombstoneStream(streamIdGenerator("konto", kontoId)).get()
 
-            repo.read(tombstonedKontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.NonExistingAggregate>()
+            repo.read(kontoId, validatedAggregateConfiguration) shouldBe AggregateReadResult.NonExistingAggregate
+        }
 
-            val deletedKontoId = UUID.randomUUID()
-            kontoCmds.handle(KontoCmds.Opprett(deletedKontoId, UUID.randomUUID().toString()))
-            eventStoreClient.deleteStream(streamIdGenerator("konto", deletedKontoId)).get()
+        "Test at aggregat med soft-slettet stream leses som ikke-eksisterende" {
+            val eventStoreClient = createEventStoreClient()
+            val streamIdGenerator = GrpcEventUtil.defaultStreamName(STREAM_NAME)
+            val repo = GrpcAggregateRepository(eventStoreClient, eventSerdes, streamIdGenerator, jacksonEventMetadataSerdes)
+            val validatedAggregateConfiguration = Konto.getConfiguration { eventSerdes.getSerializationId(it) }
+            val kontoCmds = KontoCmds(repo)
 
-            repo.read(deletedKontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.NonExistingAggregate>()
+            val kontoId = UUID.randomUUID()
+            kontoCmds.handle(KontoCmds.Opprett(kontoId, UUID.randomUUID().toString()))
+            repo.read(kontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.InitializedAggregate<KontoAggregate>>()
+            eventStoreClient.deleteStream(streamIdGenerator("konto", kontoId)).get()
+
+            repo.read(kontoId, validatedAggregateConfiguration) shouldBe AggregateReadResult.NonExistingAggregate
         }
     }
 
