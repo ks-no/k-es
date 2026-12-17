@@ -87,14 +87,7 @@ class DemoAppTest : StringSpec(), BeforeSpecListener, AfterSpecListener {
 
     init {
         "Test at vi kan opprette konto" {
-            val eventStoreClient: EventStoreDBClient by lazy {
-                EventStoreDBClient.create(EventStoreDBClientSettings.builder()
-                    .addHost(eventStoreContainer.host, eventStoreContainer.getMappedPort(2113))
-                    .defaultCredentials("admin", "changeit").tls(false).dnsDiscover(false)
-                    .buildConnectionSettings().also { settings ->
-                        log.info { "Connection hosts: ${settings.hosts.joinToString { "${it.hostName}:${it.port}" }} $settings" }
-                    })
-            }
+            val eventStoreClient = createEventStoreClient()
             val repo = GrpcAggregateRepository(eventStoreClient, eventSerdes, GrpcEventUtil.defaultStreamName(STREAM_NAME), jacksonEventMetadataSerdes)
 
             val validatedAggregateConfiguration = Konto.getConfiguration { eventSerdes.getSerializationId(it) }
@@ -154,5 +147,49 @@ class DemoAppTest : StringSpec(), BeforeSpecListener, AfterSpecListener {
                 subscriber.lastProcessedEvent() shouldBe 2
             }
         }
+
+        "Test at aggregat med tombstonet stream leses som ikke-eksisterende" {
+            val eventStoreClient = createEventStoreClient()
+            val streamIdGenerator = GrpcEventUtil.defaultStreamName(STREAM_NAME)
+            val repo = GrpcAggregateRepository(eventStoreClient, eventSerdes, streamIdGenerator, jacksonEventMetadataSerdes)
+            val validatedAggregateConfiguration = Konto.getConfiguration { eventSerdes.getSerializationId(it) }
+            val kontoCmds = KontoCmds(repo)
+
+            val kontoId = UUID.randomUUID()
+            kontoCmds.handle(KontoCmds.Opprett(kontoId, UUID.randomUUID().toString()))
+            repo.read(kontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.InitializedAggregate<KontoAggregate>>()
+            eventStoreClient.tombstoneStream(streamIdGenerator("konto", kontoId)).get()
+
+            repo.read(kontoId, validatedAggregateConfiguration) shouldBe AggregateReadResult.NonExistingAggregate
+        }
+
+        "Test at aggregat med soft-slettet stream leses som ikke-eksisterende" {
+            val eventStoreClient = createEventStoreClient()
+            val streamIdGenerator = GrpcEventUtil.defaultStreamName(STREAM_NAME)
+            val repo = GrpcAggregateRepository(eventStoreClient, eventSerdes, streamIdGenerator, jacksonEventMetadataSerdes)
+            val validatedAggregateConfiguration = Konto.getConfiguration { eventSerdes.getSerializationId(it) }
+            val kontoCmds = KontoCmds(repo)
+
+            val kontoId = UUID.randomUUID()
+            kontoCmds.handle(KontoCmds.Opprett(kontoId, UUID.randomUUID().toString()))
+            repo.read(kontoId, validatedAggregateConfiguration).shouldBeInstanceOf<AggregateReadResult.InitializedAggregate<KontoAggregate>>()
+            eventStoreClient.deleteStream(streamIdGenerator("konto", kontoId)).get()
+
+            repo.read(kontoId, validatedAggregateConfiguration) shouldBe AggregateReadResult.NonExistingAggregate
+        }
     }
+
+    private fun createEventStoreClient() =
+        EventStoreDBClient.create(
+            EventStoreDBClientSettings.builder()
+                .addHost(eventStoreContainer.host, eventStoreContainer.getMappedPort(2113))
+                .defaultCredentials("admin", "changeit")
+                .tls(false)
+                .dnsDiscover(false)
+                .buildConnectionSettings()
+                .also { settings ->
+                    log.info { "Connection hosts: ${settings.hosts.joinToString { "${it.hostName}:${it.port}" }} $settings" }
+                }
+        )
+
 }

@@ -13,8 +13,12 @@ import java.util.*
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
 import kotlin.reflect.KClass
+import io.grpc.Metadata as GrpcMetadata
 
 private val log = KotlinLogging.logger {}
+
+private val EXCEPTION_TRAILER_KEY = GrpcMetadata.Key.of("exception", GrpcMetadata.ASCII_STRING_MARSHALLER)
+private const val STREAM_DELETED = "stream-deleted"
 
 class GrpcAggregateRepository(
     private val eventStoreDBClient: EventStoreDBClient,
@@ -115,17 +119,28 @@ class GrpcAggregateRepository(
                 .blockingGet()
                 .let { toAggregateReadResult(it.state, it.lastStreamPosition, streamId) }
         } catch (e: Exception) {
-            when (e) {
-                is StreamNotFoundException -> AggregateReadResult.NonExistingAggregate
-                is CompletionException ->
-                    when (e.cause) {
-                        is StreamNotFoundException -> AggregateReadResult.NonExistingAggregate
-                        else -> throw e.cause ?: e
-                    }
-                else -> throw e
+            val cause = getCause(e)
+            when {
+                cause is StreamNotFoundException -> AggregateReadResult.NonExistingAggregate
+                isStreamDeleted(cause) -> AggregateReadResult.NonExistingAggregate.also { log.debug { "Stream $streamId is deleted, treating aggregate as non-existing" } }
+                else -> throw cause
             }
         }
     }
+
+    private fun getCause(e: Throwable): Throwable =
+        if (e is CompletionException) e.cause ?: e
+        else e
+
+    /**
+     * Reading a tombstoned stream fails with status FAILED_PRECONDITION and trailer `exception=stream-deleted`.
+     * The client maps this to [StreamDeletedException] for single response calls (e.g. append and delete),
+     * but not for reads, so we have to check the raw [StatusRuntimeException] ourselves.
+     */
+    private fun isStreamDeleted(e: Throwable): Boolean =
+        e is StatusRuntimeException
+                && e.status.code == Status.Code.FAILED_PRECONDITION
+                && e.trailers?.get(EXCEPTION_TRAILER_KEY) == STREAM_DELETED
 
     private fun <A : Aggregate> handleMessage(context: AggregateContext<A>, message: ReadMessage): AggregateContext<A> {
         log.trace { "handleMessage: ${message.toLogString()}" }
